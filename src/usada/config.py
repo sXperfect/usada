@@ -75,8 +75,9 @@ class USADAConfig:
     Defaults match the validated 1-sig-fig configuration in ``configs/usada.yaml``:
       - Stage 1 (500 kb): Adam+Cosine, 100 ep, alpha=0.55, unit-median targets.
       - Stage 2 (50 kb): Adam+Cosine, 100 ep, <=15 Mb + 0.5*500kb centroids.
-      - Stage 3 (5 kb): Adam+Cosine, 100 ep, <=2 Mb unweighted 1/t +
-        2.0*50kb block-centroid anchoring + 0.1*R_0 + 0.3*bond regularization.
+      - Stage 3 (5 kb): L-BFGS (15 Adam warm-up + 100 L-BFGS iters), <=2 Mb
+        C^0.35-weighted 1/t + 1.0*50kb block-centroid anchoring + 0.1*R_0 +
+        0.1*bond regularization.
     """
 
     # 3-stage resolution hierarchy (1-indexed: Stage 1 -> Stage 2 -> Stage 3)
@@ -111,14 +112,15 @@ class USADAConfig:
     w_dist_coarse: float = 1.0
 
     # Stage 3 (5 kb) refinement
-    stage3_optimizer: str = "adam_cosine"  # "adam_cosine" or "lbfgs"
+    stage3_optimizer: str = "lbfgs"  # "lbfgs" or "adam_cosine"
+    stage3_contact_power: float = 0.35  # C^p contact weighting (0.0 = unweighted)
     stage3_epochs: int = 100
     stage3_peak_lr: float = 0.05
     stage3_lbfgs_warmup_steps: int = 15
     stage3_lbfgs_max_iter: int = 100
     stage3_lbfgs_history: int = 20
     stage3_coupling: str = "centroid_dist"  # "centroid_dist" or "centroid_contacts"
-    stage3_w_couple: float = 2.0
+    stage3_w_couple: float = 1.0
     stage3_n_anchors: int = 100_000
     stage3_anchor_mid_max_mb: float = 20.0
     stage3_w_insul: float = 0.1
@@ -126,7 +128,7 @@ class USADAConfig:
     stage3_insul_max_sep: int = 200
     stage3_insul_quantile: float = 0.75
     stage3_n_neg: int = 100_000
-    stage3_w_bond: float = 0.3
+    stage3_w_bond: float = 0.1
     stage3_w_curv_fine: float = 0.0
 
     # Reproducibility & input balancing
@@ -156,6 +158,8 @@ class USADAConfig:
             raise ValueError("Coupling weights must be nonnegative")
         if self.alpha_stage1 <= 0 or self.alpha_stage2 <= 0 or self.alpha_stage3 <= 0:
             raise ValueError("Conversion exponents alpha_* must be positive")
+        if self.stage3_contact_power < 0:
+            raise ValueError("stage3_contact_power must be nonnegative")
         if len(self.adam_betas) != 2:
             raise ValueError(f"adam_betas must have length 2, got {self.adam_betas!r}")
 

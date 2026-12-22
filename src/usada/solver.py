@@ -522,7 +522,19 @@ def fit_stage3_fine(
     m_fit = (seps >= 1) & (seps <= max_sep_bins)
     if not np.any(m_fit):
         m_fit = seps >= 1
-    rows_m, cols_m, tnorm_m = rows[m_fit], cols[m_fit], tnorm[m_fit]
+    rows_m, cols_m, vals_m, tnorm_m = (
+        rows[m_fit],
+        cols[m_fit],
+        vals[m_fit],
+        tnorm[m_fit],
+    )
+    if cfg.stage3_contact_power > 0:
+        w_m: np.ndarray | None = np.power(
+            np.maximum(vals_m, 1e-12), cfg.stage3_contact_power
+        ).astype(np.float32)
+        w_m /= float(np.mean(w_m))
+    else:
+        w_m = None
 
     ni, nj, d_min_sq = _sample_zero_contact_pairs(
         vb,
@@ -543,6 +555,9 @@ def fit_stage3_fine(
     t_r = torch.tensor(rows_m, dtype=torch.long, device=dev)
     t_c = torch.tensor(cols_m, dtype=torch.long, device=dev)
     t_t = torch.tensor(tnorm_m, dtype=torch.float32, device=dev)
+    t_w = (
+        torch.tensor(w_m, dtype=torch.float32, device=dev) if w_m is not None else None
+    )
     t_ni = torch.tensor(ni, dtype=torch.long, device=dev)
     t_nj = torch.tensor(nj, dtype=torch.long, device=dev)
     t_dmin = torch.tensor(d_min_sq, dtype=torch.float32, device=dev)
@@ -683,7 +698,8 @@ def fit_stage3_fine(
 
     def eval_total() -> tuple[torch.Tensor, torch.Tensor]:
         pred_sq = torch.sum((pts_param[t_r] - pts_param[t_c]) ** 2, dim=1)
-        l_mds = torch.mean(torch.abs(pred_sq - t_t) / (torch.abs(t_t) + 1e-8))
+        rel = torch.abs(pred_sq - t_t) / (torch.abs(t_t) + 1e-8)
+        l_mds = torch.mean(t_w * rel) if t_w is not None else torch.mean(rel)
         l_ins = (
             torch.mean(
                 torch.relu(

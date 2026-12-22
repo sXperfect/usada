@@ -54,9 +54,10 @@ solver:
   w_curv_coarse: 0.005
 
   # Stage 3 refinement & cross-scale coupling
-  stage3_optimizer: "adam_cosine"   # "adam_cosine" or "lbfgs"
+  stage3_optimizer: "lbfgs"         # "lbfgs" or "adam_cosine"
+  stage3_contact_power: 0.35        # C^p contact weighting (0.0 = unweighted)
   stage3_coupling: "centroid_dist"  # "centroid_dist" or "centroid_contacts"
-  stage3_w_couple: 2.0
+  stage3_w_couple: 1.0
   stage3_n_anchors: 100000
   stage3_anchor_mid_max_mb: 20.0
   stage3_w_insul: 0.1
@@ -64,7 +65,7 @@ solver:
   stage3_insul_max_sep: 200
   stage3_insul_quantile: 0.75
   stage3_n_neg: 100000
-  stage3_w_bond: 0.3
+  stage3_w_bond: 0.1
   stage3_w_curv_fine: 0.0
   stage3_lbfgs_warmup_steps: 15
   stage3_lbfgs_max_iter: 100
