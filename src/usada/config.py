@@ -100,6 +100,8 @@ class USADAConfig:
     alpha_stage1: float = 0.55
     alpha_stage2: float = 0.55
     alpha_stage3: float = 0.67  # a_sq = -1.34
+    stage3_snr_alpha_bg_boost: float = 0.08  # +0.08 -> 0.75 at med_kr >= 4
+    stage3_snr_alpha_oe_boost: float = 0.33  # +0.33 -> 1.00 at med_kr >= 4
 
     # Unified Adam+Cosine optimizer settings (Stages 1 & 2)
     init_mode: str = "hilbert"
@@ -160,6 +162,8 @@ class USADAConfig:
             raise ValueError("Conversion exponents alpha_* must be positive")
         if self.stage3_contact_power < 0:
             raise ValueError("stage3_contact_power must be nonnegative")
+        if self.stage3_snr_alpha_bg_boost < 0 or self.stage3_snr_alpha_oe_boost < 0:
+            raise ValueError("stage3_snr_alpha_*_boost must be nonnegative")
         if len(self.adam_betas) != 2:
             raise ValueError(f"adam_betas must have length 2, got {self.adam_betas!r}")
 

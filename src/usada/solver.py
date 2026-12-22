@@ -41,17 +41,75 @@ def _targets_unit_median(vals: np.ndarray, alpha: float) -> np.ndarray:
 
 
 def _targets_unit_bond(
-    rows: np.ndarray, cols: np.ndarray, vals: np.ndarray, alpha: float
+    rows: np.ndarray,
+    cols: np.ndarray,
+    vals: np.ndarray,
+    alpha: float,
+    *,
+    snr_bg_boost: float = 0.0,
+    snr_oe_boost: float = 0.0,
 ) -> np.ndarray:
-    """Convert contacts to squared-distance targets with median adjacent step = 1."""
-    traw = np.power(np.maximum(vals, 1e-12), -2.0 * alpha)
-    adj = (cols - rows) == 1
-    s0 = (
-        float(np.median(np.sqrt(traw[adj])))
-        if np.any(adj)
-        else float(np.median(np.sqrt(traw)))
+    """Convert contacts to squared-distance targets with median adjacent step = 1.
+
+    When ``snr_bg_boost`` or ``snr_oe_boost`` is positive, applies a smooth
+    data-driven SNR taper based on per-separation median contact value:
+      - ``w_snr(s) = clip((log2(med(C(s))) - 1) / 2, 0, 1)`` (1 at >=4, 0 at <=2)
+      - ``alpha_bg(s) = alpha + snr_bg_boost * w_snr(s)`` integrated with signed
+        log-contact differences (zero ratchet bias; exact telescope when constant)
+      - ``alpha_oe(s) = alpha + snr_oe_boost * w_snr(s)`` on within-band O/E.
+    """
+    seps = cols - rows
+    v_safe = np.maximum(vals.astype(np.float64), 1e-12)
+
+    if snr_bg_boost == 0.0 and snr_oe_boost == 0.0:
+        traw = np.power(v_safe, -2.0 * alpha)
+        adj = seps == 1
+        s0 = (
+            float(np.median(np.sqrt(traw[adj])))
+            if np.any(adj)
+            else float(np.median(np.sqrt(traw)))
+        )
+        return (traw / max(s0**2, 1e-12)).astype(np.float32)
+
+    max_sep = int(seps.max()) + 1
+    order = np.argsort(seps, kind="mergesort")
+    seps_sorted = seps[order]
+    vals_sorted = v_safe[order]
+    uniq_s, split_idx = np.unique(seps_sorted, return_index=True)
+    groups = np.split(vals_sorted, split_idx[1:])
+    med_by_sep = np.full(max_sep, np.nan, dtype=np.float64)
+    for s_val, g in zip(uniq_s, groups, strict=True):
+        med_by_sep[int(s_val)] = float(np.median(g))
+
+    valid = np.where(np.isfinite(med_by_sep) & (med_by_sep > 0))[0]
+    if len(valid) == 0:
+        return np.ones_like(vals, dtype=np.float32)
+    s_grid = np.arange(max_sep, dtype=np.float64)
+    log_c_bar = np.interp(s_grid, valid.astype(np.float64), np.log(med_by_sep[valid]))
+    c_bar_grid = np.exp(log_c_bar)
+
+    w_snr_grid = np.clip(
+        (np.log2(np.maximum(c_bar_grid, 1e-12)) - 1.0) / 2.0, 0.0, 1.0
     )
-    return (traw / max(s0**2, 1e-12)).astype(np.float32)
+    a_bg_grid = alpha + snr_bg_boost * w_snr_grid
+    a_oe_grid = alpha + snr_oe_boost * w_snr_grid
+
+    dlog_c = log_c_bar[:-1] - log_c_bar[1:]
+    log_d_bg = np.zeros(max_sep, dtype=np.float64)
+    log_d_bg[1:] = np.cumsum(a_bg_grid[:-1] * dlog_c)
+    if max_sep > 1:
+        log_d_bg -= log_d_bg[1]
+
+    c_bar = c_bar_grid[seps]
+    oe = v_safe / np.maximum(c_bar, 1e-12)
+    log_t_sq = 2.0 * log_d_bg[seps] - 2.0 * a_oe_grid[seps] * np.log(
+        np.maximum(oe, 1e-12)
+    )
+    t_sq = np.exp(np.clip(log_t_sq, -40.0, 40.0))
+
+    adj = seps == 1
+    s0_sq = float(np.median(t_sq[adj])) if np.any(adj) else float(np.median(t_sq))
+    return (t_sq / max(s0_sq, 1e-12)).astype(np.float32)
 
 
 def _scale_match_init(
@@ -490,7 +548,14 @@ def fit_stage3_fine(
     cutoff_mb = cfg.stage3_max_sep_mb if max_sep_mb is None else max_sep_mb
     max_sep_bins = max(1, int(round(cutoff_mb * 1e6 / stage3_data.res_bp)) - 1)
 
-    tnorm = _targets_unit_bond(rows, cols, vals, cfg.alpha_stage3)
+    tnorm = _targets_unit_bond(
+        rows,
+        cols,
+        vals,
+        cfg.alpha_stage3,
+        snr_bg_boost=cfg.stage3_snr_alpha_bg_boost,
+        snr_oe_boost=cfg.stage3_snr_alpha_oe_boost,
+    )
 
     # Territory-matched upsampling from Stage 2
     init_fine = _interp_stage_coords(

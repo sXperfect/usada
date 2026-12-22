@@ -232,6 +232,34 @@ class USADASolverTests(unittest.TestCase):
         )
         np.testing.assert_allclose(r1.stage3.points, r2.stage3.points, atol=1e-5)
 
+    def test_snr_tapered_targets_telescope_and_unit_bond(self) -> None:
+        from usada.solver import _targets_unit_bond
+
+        s3 = _synthetic_helix_contacts(60, 5_000, max_sep=20)
+        # When all contacts <= 2.0, w_snr == 0 everywhere so SNR-tapered must telescope
+        # identically to the constant-alpha power law (zero ratchet bias).
+        low_vals = s3.vals / max(float(s3.vals.max()), 1.0) * 1.8
+        t_const = _targets_unit_bond(s3.rows, s3.cols, low_vals, 0.67)
+        t_snr_low = _targets_unit_bond(
+            s3.rows, s3.cols, low_vals, 0.67, snr_bg_boost=0.08, snr_oe_boost=0.33
+        )
+        np.testing.assert_allclose(t_snr_low, t_const, rtol=1e-5, atol=1e-6)
+
+        # With high counts (>= 4 at short range), adjacent median remains 1.0 and finite
+        adj_scale = max(float(np.median(s3.vals[(s3.cols - s3.rows) == 1])), 1e-8)
+        high_vals = s3.vals / adj_scale * 50.0
+        t_snr_hi = _targets_unit_bond(
+            s3.rows, s3.cols, high_vals, 0.67, snr_bg_boost=0.08, snr_oe_boost=0.33
+        )
+        self.assertTrue(np.isfinite(t_snr_hi).all())
+        adj_med = float(np.median(t_snr_hi[(s3.cols - s3.rows) == 1]))
+        self.assertAlmostEqual(adj_med, 1.0, places=5)
+
+        with self.assertRaises(ValueError):
+            USADAConfig(stage3_snr_alpha_bg_boost=-0.01)
+        with self.assertRaises(ValueError):
+            USADAConfig(stage3_snr_alpha_oe_boost=-0.01)
+
 
 if __name__ == "__main__":
     unittest.main()
