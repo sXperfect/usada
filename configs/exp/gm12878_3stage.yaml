@@ -1,0 +1,8 @@
+# @package _global_
+# GM12878 3-stage default preset (override mcool if stored elsewhere)
+chrom: "chr4"
+solver:
+  multiscale_coarse: true
+  auto_snr_cutoffs: false
+  stage2_max_sep_mb: 15.0
+  stage3_max_sep_mb: 2.0

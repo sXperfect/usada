@@ -1,0 +1,6 @@
+# @package _global_
+# Legacy 2-stage (50 kb -> 5 kb) + L-BFGS ablation preset
+solver:
+  multiscale_coarse: false
+  stage3_optimizer: "lbfgs"
+  stage2_epochs: 200

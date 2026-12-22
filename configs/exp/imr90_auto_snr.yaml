@@ -1,0 +1,8 @@
+# @package _global_
+# Cross-cell-line / shallower-library preset (e.g. IMR90) using automatic Poisson-SNR cutoffs
+chrom: "chr21"
+solver:
+  multiscale_coarse: true
+  auto_snr_cutoffs: true
+  stage2_min_snr: 2.5
+  stage3_min_snr: 0.75

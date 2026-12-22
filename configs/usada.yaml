@@ -1,0 +1,75 @@
+defaults:
+  - _self_
+
+hydra:
+  job:
+    chdir: false
+  run:
+    dir: outputs/usada/${chrom}/${now:%Y-%m-%d_%H-%M-%S}
+  sweep:
+    dir: multirun/usada/${now:%Y-%m-%d_%H-%M-%S}
+    subdir: ${chrom}
+
+# Required input .mcool path (override on CLI or via +exp=...)
+mcool: ???
+chrom: "chr4"
+out: null              # Defaults to ${hydra:runtime.output_dir}/${chrom}_usada_5kb.npz
+device: "auto"         # "auto", "cuda", or "cpu"
+save_all_stages: true
+
+solver:
+  # Multi-scale hierarchy (Stage 1: 500kb -> Stage 2: 50kb -> Stage 3: 5kb)
+  multiscale_coarse: true
+  stage1_res_bp: 500000
+  stage2_res_bp: 50000
+  stage3_res_bp: 5000
+  stage2_max_sep_mb: 15.0
+  stage3_max_sep_mb: 2.0
+  coarse_weight: 0.5
+  coarse_min_sep_factor: 0.8
+  min_coarse_pairs: 20
+
+  # Optional automatic Poisson-SNR cutoff estimation
+  auto_snr_cutoffs: false
+  stage2_min_snr: 2.5
+  stage3_min_snr: 0.75
+
+  # Conversion exponents: target squared distance = C^(-2 * alpha)
+  alpha_stage1: 0.55
+  alpha_stage2: 0.55
+  alpha_stage3: 0.67
+
+  # Unified Adam + CosineAnnealing across all 3 stages
+  init_mode: "hilbert"
+  stage1_epochs: 100
+  stage2_epochs: 100
+  stage3_epochs: 100
+  peak_lr: 0.05
+  stage3_peak_lr: 0.05
+  min_lr: 1.0e-4
+  adam_betas: [0.9, 0.999]
+
+  # Stage 1 & 2 polymer regularization
+  w_dist_coarse: 1.0
+  w_curv_coarse: 0.005
+
+  # Stage 3 refinement & cross-scale coupling
+  stage3_optimizer: "adam_cosine"   # "adam_cosine" or "lbfgs"
+  stage3_coupling: "centroid_dist"  # "centroid_dist" or "centroid_contacts"
+  stage3_w_couple: 2.0
+  stage3_n_anchors: 100000
+  stage3_anchor_mid_max_mb: 20.0
+  stage3_w_insul: 0.1
+  stage3_insul_min_sep: 10
+  stage3_insul_max_sep: 200
+  stage3_insul_quantile: 0.75
+  stage3_n_neg: 100000
+  stage3_w_bond: 0.3
+  stage3_w_curv_fine: 0.0
+  stage3_lbfgs_warmup_steps: 15
+  stage3_lbfgs_max_iter: 100
+  stage3_lbfgs_history: 20
+
+  # Reproducibility & balancing
+  seed: 58
+  balancing: "KR"
