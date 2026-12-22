@@ -73,7 +73,7 @@ class USADAConfig:
     """Configuration for the unified 3-stage USADA solver.
 
     Defaults match the validated 1-sig-fig configuration in ``configs/usada.yaml``:
-      - Stage 1 (500 kb): Adam+Cosine, 100 ep, alpha=0.55, unit-median targets.
+      - Stage 1 (500 kb): Adam+Cosine, 750 ep, alpha=0.55, unit-median targets.
       - Stage 2 (50 kb): Adam+Cosine, 100 ep, <=15 Mb + 0.5*500kb centroids.
       - Stage 3 (5 kb): L-BFGS (15 Adam warm-up + 100 L-BFGS iters), <=2 Mb
         C^0.35-weighted 1/t + 1.0*50kb block-centroid anchoring + 0.1*R_0 +
@@ -103,7 +103,7 @@ class USADAConfig:
 
     # Unified Adam+Cosine optimizer settings (Stages 1 & 2)
     init_mode: str = "hilbert"
-    stage1_epochs: int = 100
+    stage1_epochs: int = 750
     stage2_epochs: int = 100
     peak_lr: float = 0.05
     min_lr: float = 1e-4
