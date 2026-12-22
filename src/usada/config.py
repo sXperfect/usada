@@ -75,7 +75,7 @@ class USADAConfig:
     Defaults match the validated 1-sig-fig configuration in ``configs/usada.yaml``:
       - Stage 1 (500 kb): Adam+Cosine, 750 ep, alpha=0.55, unit-median targets.
       - Stage 2 (50 kb): Adam+Cosine, 100 ep, <=15 Mb + 0.5*500kb centroids.
-      - Stage 3 (5 kb): L-BFGS (15 Adam warm-up + 100 L-BFGS iters), <=2 Mb
+      - Stage 3 (5 kb): L-BFGS (15 Adam warm-up + 150 L-BFGS iters), <=2 Mb
         C^0.35-weighted 1/t + 1.0*50kb block-centroid anchoring + 0.1*R_0 +
         0.1*bond regularization.
     """
@@ -117,7 +117,7 @@ class USADAConfig:
     stage3_epochs: int = 100
     stage3_peak_lr: float = 0.05
     stage3_lbfgs_warmup_steps: int = 15
-    stage3_lbfgs_max_iter: int = 100
+    stage3_lbfgs_max_iter: int = 150
     stage3_lbfgs_history: int = 20
     stage3_coupling: str = "centroid_dist"  # "centroid_dist" or "centroid_contacts"
     stage3_w_couple: float = 1.0

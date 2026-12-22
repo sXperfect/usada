@@ -68,7 +68,7 @@ solver:
   stage3_w_bond: 0.1
   stage3_w_curv_fine: 0.0
   stage3_lbfgs_warmup_steps: 15
-  stage3_lbfgs_max_iter: 100
+  stage3_lbfgs_max_iter: 150
   stage3_lbfgs_history: 20
 
   # Reproducibility & balancing
