@@ -260,6 +260,29 @@ class USADASolverTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             USADAConfig(stage3_snr_alpha_oe_boost=-0.01)
 
+        # Empty input must not raise
+        empty = np.array([], dtype=np.int64)
+        self.assertEqual(
+            len(_targets_unit_bond(empty, empty, np.array([], dtype=np.float64), 0.67)),
+            0,
+        )
+
+    def test_polymer_reg_finite_gradient_on_coincident_beads(self) -> None:
+        import torch
+
+        from usada.solver import _adjacent_masks, _polymer_reg
+
+        pts = torch.nn.Parameter(torch.zeros((8, 3), dtype=torch.float32))
+        adj, tri = _adjacent_masks(np.arange(8, dtype=np.int64), 8, torch.device("cpu"))
+        loss = _polymer_reg(
+            pts, adj, tri, fixed_bond=True, w_bond=1.0, w_curv=0.05
+        )
+        loss.backward()
+        self.assertTrue(torch.isfinite(loss).item())
+        self.assertIsNotNone(pts.grad)
+        assert pts.grad is not None
+        self.assertTrue(torch.isfinite(pts.grad).all().item())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -57,7 +57,15 @@ def estimate_snr_cutoff_mb(
     chrom_name = _resolve_chrom_name(clr, chrom)
     raw = clr.matrix(balance=False, sparse=True).fetch(chrom_name).tocoo()
     bdf = clr.bins().fetch(chrom_name)
-    w_col = balancing if balancing in bdf.columns else "weight"
+    if balancing in bdf.columns:
+        w_col = balancing
+    elif "weight" in bdf.columns:
+        w_col = "weight"
+    else:
+        raise KeyError(
+            f"Neither balancing column {balancing!r} nor 'weight' found in cooler bins "
+            f"(available: {list(bdf.columns)})"
+        )
     weights = bdf[w_col].to_numpy()
     valid = np.isfinite(weights) & (weights > 0)
     vb = np.flatnonzero(valid)

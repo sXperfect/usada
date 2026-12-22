@@ -58,6 +58,8 @@ def _targets_unit_bond(
         log-contact differences (zero ratchet bias; exact telescope when constant)
       - ``alpha_oe(s) = alpha + snr_oe_boost * w_snr(s)`` on within-band O/E.
     """
+    if len(vals) == 0:
+        return np.array([], dtype=np.float32)
     seps = cols - rows
     v_safe = np.maximum(vals.astype(np.float64), 1e-12)
 
@@ -105,7 +107,7 @@ def _targets_unit_bond(
     log_t_sq = 2.0 * log_d_bg[seps] - 2.0 * a_oe_grid[seps] * np.log(
         np.maximum(oe, 1e-12)
     )
-    t_sq = np.exp(np.clip(log_t_sq, -40.0, 40.0))
+    t_sq = np.exp(np.clip(log_t_sq, -30.0, 30.0))
 
     adj = seps == 1
     s0_sq = float(np.median(t_sq[adj])) if np.any(adj) else float(np.median(t_sq))
@@ -187,7 +189,8 @@ def _polymer_reg(
     w_bond: float,
     w_curv: float,
 ) -> torch.Tensor:
-    steps = torch.linalg.norm(pts[1:][adj_mask] - pts[:-1][adj_mask], dim=1)
+    diff_adj = pts[1:][adj_mask] - pts[:-1][adj_mask]
+    steps = torch.sqrt(torch.sum(diff_adj * diff_adj, dim=1) + 1e-12)
     if len(steps) > 1 and w_bond > 0:
         bond_l = torch.mean((steps - 1.0) ** 2) if fixed_bond else torch.var(steps)
     else:
@@ -196,11 +199,9 @@ def _polymer_reg(
     if bool(triple_mask.any()) and w_curv > 0:
         v1 = (pts[1:-1] - pts[:-2])[triple_mask]
         v2 = (pts[2:] - pts[1:-1])[triple_mask]
-        curv_l = torch.mean(
-            1.0
-            - torch.sum(v1 * v2, dim=1)
-            / (torch.linalg.norm(v1, dim=1) * torch.linalg.norm(v2, dim=1) + 1e-8)
-        )
+        n1 = torch.sqrt(torch.sum(v1 * v1, dim=1) + 1e-12)
+        n2 = torch.sqrt(torch.sum(v2 * v2, dim=1) + 1e-12)
+        curv_l = torch.mean(1.0 - torch.sum(v1 * v2, dim=1) / (n1 * n2 + 1e-8))
     else:
         curv_l = pts.new_zeros(())
     return w_bond * bond_l + w_curv * curv_l
@@ -594,10 +595,12 @@ def fit_stage3_fine(
         tnorm[m_fit],
     )
     if cfg.stage3_contact_power > 0:
-        w_m: np.ndarray | None = np.power(
-            np.maximum(vals_m, 1e-12), cfg.stage3_contact_power
-        ).astype(np.float32)
-        w_m /= float(np.mean(w_m))
+        w_m64 = np.power(
+            np.maximum(vals_m.astype(np.float64), 1e-12), cfg.stage3_contact_power
+        )
+        w_m: np.ndarray | None = (w_m64 / max(float(np.mean(w_m64)), 1e-12)).astype(
+            np.float32
+        )
     else:
         w_m = None
 
@@ -630,7 +633,10 @@ def fit_stage3_fine(
 
     # Stage 2 (50 kb) block-centroid coupling
     factor_s2 = stage2_result.res_bp // stage3_data.res_bp
-    n_b2 = int(max(stage2_result.bins.max(), (n_bins - 1) // factor_s2)) + 1
+    max_s2_bin = max(int(stage2_result.bins.max()), (n_bins - 1) // factor_s2)
+    if stage2_data is not None and len(stage2_data.valid_bins) > 0:
+        max_s2_bin = max(max_s2_bin, int(stage2_data.valid_bins.max()))
+    n_b2 = max_s2_bin + 1
     b2_of_vb = vb // factor_s2
     cnt2 = np.bincount(b2_of_vb, minlength=n_b2).astype(np.float32)
     has2 = cnt2 > 0
@@ -815,7 +821,9 @@ def fit_stage3_fine(
             closures += 1
     else:
         if cfg.stage3_lbfgs_warmup_steps > 0:
-            opt_a = torch.optim.Adam([pts_param], lr=cfg.peak_lr)
+            opt_a = torch.optim.Adam(
+                [pts_param], lr=cfg.stage3_peak_lr, betas=cfg.adam_betas, eps=1e-8
+            )
             for _ in range(cfg.stage3_lbfgs_warmup_steps):
                 opt_a.zero_grad(set_to_none=True)
                 tot, _ = eval_total()
