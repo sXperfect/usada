@@ -20,6 +20,7 @@ class ContactData:
     vals: np.ndarray
     valid_bins: np.ndarray
     res_bp: int
+    raw_vals: np.ndarray | None = None
 
 
 @dataclass(frozen=True)
@@ -106,6 +107,8 @@ class USADAConfig:
     # Unified Adam+Cosine optimizer settings (Stages 1 & 2)
     init_mode: str = "hilbert"
     stage1_epochs: int = 750
+    stage1_restarts: int = 5
+    stage1_screen_epochs: int = 200
     stage2_epochs: int = 100
     peak_lr: float = 0.05
     min_lr: float = 1e-4
@@ -175,6 +178,8 @@ class USADAConfig:
             or self.stage3_lbfgs_max_iter < 0
         ):
             raise ValueError("Epoch and iteration counts must be nonnegative")
+        if self.stage1_restarts < 1 or self.stage1_screen_epochs < 1:
+            raise ValueError("stage1_restarts and stage1_screen_epochs must be >= 1")
         if self.stage3_lbfgs_history <= 0:
             raise ValueError("stage3_lbfgs_history must be positive")
         if self.peak_lr <= 0 or self.stage3_peak_lr <= 0 or self.min_lr < 0:

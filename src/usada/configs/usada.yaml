@@ -44,6 +44,8 @@ solver:
   # Unified Adam + CosineAnnealing across all 3 stages
   init_mode: "hilbert"
   stage1_epochs: 750
+  stage1_restarts: 5
+  stage1_screen_epochs: 200
   stage2_epochs: 100
   stage3_epochs: 100
   peak_lr: 0.05

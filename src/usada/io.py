@@ -39,8 +39,14 @@ def load_cooler_contacts(
         raise ValueError(
             f"No positive {balancing} contacts for {chrom_name} @ {res_bp}"
         )
+    raw_vals: np.ndarray | None = None
+    if balancing:
+        mat_raw = clr.matrix(balance=False, sparse=True).fetch(chrom_name).tocsr()
+        raw_vals = np.asarray(mat_raw[rows, cols]).ravel().astype(np.float64)
     vb = np.unique(np.concatenate([rows, cols])).astype(np.int64)
-    return ContactData(rows=rows, cols=cols, vals=vals, valid_bins=vb, res_bp=res_bp)
+    return ContactData(
+        rows=rows, cols=cols, vals=vals, valid_bins=vb, res_bp=res_bp, raw_vals=raw_vals
+    )
 
 
 def estimate_snr_cutoff_mb(

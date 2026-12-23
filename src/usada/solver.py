@@ -48,12 +48,14 @@ def _targets_unit_bond(
     *,
     snr_bg_boost: float = 0.0,
     snr_oe_boost: float = 0.0,
+    raw_vals: np.ndarray | None = None,
 ) -> np.ndarray:
     """Convert contacts to squared-distance targets with median adjacent step = 1.
 
     When ``snr_bg_boost`` or ``snr_oe_boost`` is positive, applies a smooth
-    data-driven SNR taper based on per-separation median contact value:
-      - ``w_snr(s) = clip((log2(med(C(s))) - 1) / 2, 0, 1)`` (1 at >=4, 0 at <=2)
+    data-driven SNR taper based on per-separation median raw contact count
+    (falling back to ``vals`` when ``raw_vals`` is omitted):
+      - ``w_snr(s) = clip((log2(med(C_raw(s))) - 1) / 2, 0, 1)``
       - ``alpha_bg(s) = alpha + snr_bg_boost * w_snr(s)`` integrated with signed
         log-contact differences (zero ratchet bias; exact telescope when constant)
       - ``alpha_oe(s) = alpha + snr_oe_boost * w_snr(s)`` on within-band O/E.
@@ -90,8 +92,37 @@ def _targets_unit_bond(
     log_c_bar = np.interp(s_grid, valid.astype(np.float64), np.log(med_by_sep[valid]))
     c_bar_grid = np.exp(log_c_bar)
 
+    adj_mask_s = seps == 1
+    adj_med_val = (
+        float(np.median(v_safe[adj_mask_s]))
+        if np.any(adj_mask_s)
+        else float(np.median(v_safe))
+    )
+    use_raw_for_snr = (
+        raw_vals is not None
+        and len(raw_vals) == len(vals)
+        and adj_med_val < 1.0
+    )
+    if use_raw_for_snr:
+        assert raw_vals is not None
+        raw_sorted = np.maximum(raw_vals.astype(np.float64)[order], 1e-12)
+        raw_groups = np.split(raw_sorted, split_idx[1:])
+        raw_med = np.full(max_sep, np.nan, dtype=np.float64)
+        for s_val, g in zip(uniq_s, raw_groups, strict=True):
+            raw_med[int(s_val)] = float(np.median(g))
+        valid_r = np.where(np.isfinite(raw_med) & (raw_med > 0))[0]
+        snr_ref = (
+            np.exp(
+                np.interp(s_grid, valid_r.astype(np.float64), np.log(raw_med[valid_r]))
+            )
+            if len(valid_r) > 0
+            else c_bar_grid
+        )
+    else:
+        snr_ref = c_bar_grid
+
     w_snr_grid = np.clip(
-        (np.log2(np.maximum(c_bar_grid, 1e-12)) - 1.0) / 2.0, 0.0, 1.0
+        (np.log2(np.maximum(snr_ref, 1e-12)) - 1.0) / 2.0, 0.0, 1.0
     )
     a_bg_grid = alpha + snr_bg_boost * w_snr_grid
     a_oe_grid = alpha + snr_oe_boost * w_snr_grid
@@ -152,11 +183,33 @@ def _interp_stage_coords(
     dst_n_bins: int,
     dst_res_bp: int,
 ) -> np.ndarray:
+    """Interpolate coarse coordinates with linear telomere extrapolation.
+
+    Linear extrapolation beyond the first/last coarse bin centers avoids flat
+    clamping (which stacks multiple telomeric bins onto a single 3D point and
+    can trigger Stage 2/3 telomere hairpins).
+    """
     src_pos = src_bins.astype(np.float64) * src_res_bp + 0.5 * src_res_bp
     dst_pos = np.arange(dst_n_bins, dtype=np.float64) * dst_res_bp + 0.5 * dst_res_bp
-    return np.column_stack(
+    out = np.column_stack(
         [np.interp(dst_pos, src_pos, src_pts[:, dim]) for dim in range(3)]
     )
+    if len(src_pos) >= 2:
+        left = dst_pos < src_pos[0]
+        if np.any(left):
+            slope_l = (src_pts[1] - src_pts[0]) / max(src_pos[1] - src_pos[0], 1.0)
+            out[left] = (
+                src_pts[0][None, :]
+                + (dst_pos[left] - src_pos[0])[:, None] * slope_l[None, :]
+            )
+        right = dst_pos > src_pos[-1]
+        if np.any(right):
+            slope_r = (src_pts[-1] - src_pts[-2]) / max(src_pos[-1] - src_pos[-2], 1.0)
+            out[right] = (
+                src_pts[-1][None, :]
+                + (dst_pos[right] - src_pos[-1])[:, None] * slope_r[None, :]
+            )
+    return out
 
 
 def _seed_everything(seed: int, device: torch.device) -> None:
@@ -180,6 +233,26 @@ def _adjacent_masks(
     return adj, tri
 
 
+def _small_gap_bridge_tensors(
+    vb: np.ndarray,
+    device: torch.device,
+    max_gap: int = 10,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None:
+    """Build index/target tensors for valid bins across 2..max_gap gaps."""
+    if len(vb) < 2 or max_gap < 2:
+        return None
+    gaps = np.diff(vb)
+    gmask = (gaps >= 2) & (gaps <= max_gap)
+    if not np.any(gmask):
+        return None
+    g_left = torch.tensor(vb[:-1][gmask], dtype=torch.long, device=device)
+    g_right = torch.tensor(vb[1:][gmask], dtype=torch.long, device=device)
+    g_targ = torch.tensor(
+        np.sqrt(gaps[gmask].astype(np.float32)), dtype=torch.float32, device=device
+    )
+    return g_left, g_right, g_targ
+
+
 def _polymer_reg(
     pts: torch.Tensor,
     adj_mask: torch.Tensor,
@@ -188,11 +261,22 @@ def _polymer_reg(
     fixed_bond: bool,
     w_bond: float,
     w_curv: float,
+    gap_bridge: tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None = None,
 ) -> torch.Tensor:
     diff_adj = pts[1:][adj_mask] - pts[:-1][adj_mask]
     steps = torch.sqrt(torch.sum(diff_adj * diff_adj, dim=1) + 1e-12)
     if len(steps) > 1 and w_bond > 0:
-        bond_l = torch.mean((steps - 1.0) ** 2) if fixed_bond else torch.var(steps)
+        if fixed_bond:
+            bond_l = torch.mean((steps - 1.0) ** 2)
+        else:
+            bond_l = 0.05 * torch.var(steps) / (torch.mean(steps) ** 2 + 1e-8)
+        if fixed_bond and gap_bridge is not None:
+            g_left, g_right, g_targ = gap_bridge
+            diff_g = pts[g_right] - pts[g_left]
+            steps_g = torch.sqrt(torch.sum(diff_g * diff_g, dim=1) + 1e-12)
+            bond_l = bond_l + torch.sum(((steps_g - g_targ) / g_targ) ** 2) / float(
+                len(steps)
+            )
     else:
         bond_l = pts.new_zeros(())
 
@@ -224,41 +308,29 @@ def _centroid_mds_loss(
     return torch.mean(torch.abs(pred_sq - t_targ) / (t_targ + 1e-6))
 
 
-def fit_stage1_coarse(
-    stage1_data: ContactData,
+def _run_stage1_trial(
+    init_pts: np.ndarray,
+    t_r: torch.Tensor,
+    t_c: torch.Tensor,
+    t_t: torch.Tensor,
+    adj_mask: torch.Tensor,
+    triple_mask: torch.Tensor,
     cfg: USADAConfig,
-    device: str | torch.device = "auto",
-) -> StageResult:
-    """Fit Stage 1 denoised global scaffold (default 500 kb) with unified 1/t loss."""
-    dev = resolve_device(device)
-    t0 = time.perf_counter()
-    vb = stage1_data.valid_bins
-    n_bins = int(vb.max()) + 1
-    tnorm = _targets_unit_median(stage1_data.vals, cfg.alpha_stage1)
-    init_pts = _scale_match_init(
-        _init_coordinates(n_bins, cfg.init_mode, cfg.seed),
-        stage1_data.rows,
-        stage1_data.cols,
-        tnorm,
-        cfg.seed,
-    )
-
-    _seed_everything(cfg.seed, dev)
+    dev: torch.device,
+    n_epochs: int,
+    seed: int,
+) -> tuple[np.ndarray, float, float]:
+    """Run one Stage 1 Adam+Cosine optimization trial from ``init_pts``."""
+    _seed_everything(seed, dev)
     pts_param = torch.nn.Parameter(
         torch.tensor(init_pts, dtype=torch.float32, device=dev)
     )
-    t_r = torch.tensor(stage1_data.rows, dtype=torch.long, device=dev)
-    t_c = torch.tensor(stage1_data.cols, dtype=torch.long, device=dev)
-    t_t = torch.tensor(tnorm, dtype=torch.float32, device=dev)
-    adj_mask, triple_mask = _adjacent_masks(vb, n_bins, dev)
-
     opt = torch.optim.Adam([pts_param], lr=cfg.peak_lr, betas=cfg.adam_betas, eps=1e-8)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(
-        opt, T_max=max(cfg.stage1_epochs, 1), eta_min=cfg.min_lr
+        opt, T_max=max(n_epochs, 1), eta_min=cfg.min_lr
     )
-
     loss = mds = pts_param.new_zeros(())
-    for _ in range(cfg.stage1_epochs):
+    for _ in range(n_epochs):
         opt.zero_grad(set_to_none=True)
         pred_sq = torch.sum((pts_param[t_r] - pts_param[t_c]) ** 2, dim=1)
         mds = torch.mean(torch.abs(pred_sq - t_t) / (t_t + 1e-8))
@@ -274,14 +346,88 @@ def fit_stage1_coarse(
         loss.backward()
         opt.step()
         sched.step()
+    return (
+        pts_param.detach().cpu().numpy().astype(np.float32),
+        float(loss.detach().cpu()),
+        float(mds.detach().cpu()),
+    )
 
+
+def fit_stage1_coarse(
+    stage1_data: ContactData,
+    cfg: USADAConfig,
+    device: str | torch.device = "auto",
+) -> StageResult:
+    """Fit Stage 1 denoised global scaffold (default 500 kb) with unified 1/t loss.
+
+    When ``cfg.stage1_restarts > 1``, screens ``cfg.stage1_restarts`` candidates
+    (candidate 0 using ``cfg.init_mode``; remaining candidates using random
+    initializations) for ``cfg.stage1_screen_epochs`` epochs, then polishes the
+    lowest-MDS-loss candidate for the full ``cfg.stage1_epochs``.
+    """
+    dev = resolve_device(device)
+    t0 = time.perf_counter()
+    vb = stage1_data.valid_bins
+    n_bins = int(vb.max()) + 1
+    tnorm = _targets_unit_median(stage1_data.vals, cfg.alpha_stage1)
+
+    t_r = torch.tensor(stage1_data.rows, dtype=torch.long, device=dev)
+    t_c = torch.tensor(stage1_data.cols, dtype=torch.long, device=dev)
+    t_t = torch.tensor(tnorm, dtype=torch.float32, device=dev)
+    adj_mask, triple_mask = _adjacent_masks(vb, n_bins, dev)
+
+    n_restarts = max(cfg.stage1_restarts, 1)
+    screen_ep = (
+        min(cfg.stage1_screen_epochs, cfg.stage1_epochs)
+        if n_restarts > 1
+        else cfg.stage1_epochs
+    )
+
+    best_pts: np.ndarray | None = None
+    best_loss = float("inf")
+    best_mds = float("inf")
+    best_init: np.ndarray | None = None
+    best_seed = cfg.seed
+
+    for k in range(n_restarts):
+        mode_k = cfg.init_mode if k == 0 else "random"
+        seed_k = cfg.seed if k == 0 else cfg.seed + k * 101
+        init_k = _scale_match_init(
+            _init_coordinates(n_bins, mode_k, seed_k),
+            stage1_data.rows,
+            stage1_data.cols,
+            tnorm,
+            seed_k,
+        )
+        pts_k, loss_k, mds_k = _run_stage1_trial(
+            init_k, t_r, t_c, t_t, adj_mask, triple_mask, cfg, dev, screen_ep, seed_k
+        )
+        if best_pts is None or mds_k < best_mds:
+            best_pts, best_loss, best_mds = pts_k, loss_k, mds_k
+            best_init, best_seed = init_k, seed_k
+
+    if n_restarts > 1 and screen_ep < cfg.stage1_epochs and best_init is not None:
+        best_pts, best_loss, best_mds = _run_stage1_trial(
+            best_init,
+            t_r,
+            t_c,
+            t_t,
+            adj_mask,
+            triple_mask,
+            cfg,
+            dev,
+            cfg.stage1_epochs,
+            best_seed,
+        )
+
+    assert best_pts is not None
     if dev.type == "cuda":
         torch.cuda.synchronize()
     return StageResult(
         bins=vb.copy(),
-        points=pts_param.detach().cpu().numpy()[vb].astype(np.float32),
-        loss=float(loss.detach().cpu()),
-        mds_loss=float(mds.detach().cpu()),
+        points=best_pts[vb].astype(np.float32),
+        loss=best_loss,
+        mds_loss=best_mds,
         elapsed_s=time.perf_counter() - t0,
         res_bp=stage1_data.res_bp,
     )
@@ -478,12 +624,22 @@ def _sample_zero_contact_pairs(
     obs_keys = np.sort(
         rows[m_band].astype(np.int64) * n_bins + cols[m_band].astype(np.int64)
     )
+    # Exclude low-mappability bins (< 25% of median local degree) from zero repulsion
+    m_local = sep <= max(max_sep, 400)
+    deg = np.zeros(n_bins, dtype=np.int64)
+    np.add.at(deg, rows[m_local], 1)
+    np.add.at(deg, cols[m_local], 1)
+    med_deg = float(np.median(deg[vb]))
+    sample_vb = vb[deg[vb] >= 0.25 * med_deg]
+    if len(sample_vb) < 2:
+        sample_vb = vb
+
     rng = np.random.default_rng(seed + 909)
     n_try = n_samples * 3
-    bi = vb[rng.integers(0, len(vb) - 1, size=n_try)]
+    bi = sample_vb[rng.integers(0, len(sample_vb) - 1, size=n_try)]
     bj = bi + rng.integers(min_sep, max_sep + 1, size=n_try)
     valid_mask = np.zeros(n_bins, dtype=bool)
-    valid_mask[vb] = True
+    valid_mask[sample_vb] = True
     ok = (bj < n_bins) & valid_mask[np.minimum(bj, n_bins - 1)]
     bi, bj = bi[ok], bj[ok]
     if len(bi) == 0:
@@ -512,22 +668,45 @@ def _sample_stratified_pairs(
 ) -> tuple[np.ndarray, np.ndarray]:
     if len(bins) < 2 or n_samples <= 0:
         return np.array([], dtype=np.int64), np.array([], dtype=np.int64)
-    bi, bj = np.triu_indices(len(bins), k=1)
-    db = bins[bj] - bins[bi]
     rng = np.random.default_rng(seed + 42)
-    idx_mid = np.where((db >= min_sep) & (db <= mid_max_sep))[0]
-    idx_far = np.where(db > mid_max_sep)[0]
-    picks = []
-    if len(idx_mid) > 0:
-        n_mid = n_samples // 2 if len(idx_far) > 0 else n_samples
-        picks.append(rng.choice(idx_mid, size=min(n_mid, len(idx_mid)), replace=False))
-    if len(idx_far) > 0:
-        n_far = n_samples // 2 if len(idx_mid) > 0 else n_samples
-        picks.append(rng.choice(idx_far, size=min(n_far, len(idx_far)), replace=False))
-    if not picks:
+    n_b = len(bins)
+    if n_b <= 2_500:
+        bi, bj = np.triu_indices(n_b, k=1)
+        db = bins[bj] - bins[bi]
+        idx_mid = np.where((db >= min_sep) & (db <= mid_max_sep))[0]
+        idx_far = np.where(db > mid_max_sep)[0]
+        picks = []
+        if len(idx_mid) > 0:
+            n_mid = n_samples // 2 if len(idx_far) > 0 else n_samples
+            picks.append(
+                rng.choice(idx_mid, size=min(n_mid, len(idx_mid)), replace=False)
+            )
+        if len(idx_far) > 0:
+            n_far = n_samples // 2 if len(idx_mid) > 0 else n_samples
+            picks.append(
+                rng.choice(idx_far, size=min(n_far, len(idx_far)), replace=False)
+            )
+        if not picks:
+            return np.array([], dtype=np.int64), np.array([], dtype=np.int64)
+        pick = np.concatenate(picks)
+        return bins[bi[pick]].astype(np.int64), bins[bj[pick]].astype(np.int64)
+
+    # O(n_samples) rejection-free sampling for large bin counts (e.g. <= 25 kb Stage 2)
+    n_draw = max(n_samples * 4, 200_000)
+    i1 = rng.integers(0, n_b, size=n_draw)
+    i2 = rng.integers(0, n_b, size=n_draw)
+    lo = np.minimum(i1, i2)
+    hi = np.maximum(i1, i2)
+    db = bins[hi] - bins[lo]
+    m_mid = (db >= min_sep) & (db <= mid_max_sep)
+    m_far = db > mid_max_sep
+    half = n_samples // 2
+    sel_mid = np.flatnonzero(m_mid)[: (half if np.any(m_far) else n_samples)]
+    sel_far = np.flatnonzero(m_far)[: (n_samples - len(sel_mid))]
+    sel = np.concatenate([sel_mid, sel_far])
+    if len(sel) == 0:
         return np.array([], dtype=np.int64), np.array([], dtype=np.int64)
-    pick = np.concatenate(picks)
-    return bins[bi[pick]].astype(np.int64), bins[bj[pick]].astype(np.int64)
+    return bins[lo[sel]].astype(np.int64), bins[hi[sel]].astype(np.int64)
 
 
 def fit_stage3_fine(
@@ -557,6 +736,7 @@ def fit_stage3_fine(
         cfg.alpha_stage3,
         snr_bg_boost=cfg.stage3_snr_alpha_bg_boost,
         snr_oe_boost=cfg.stage3_snr_alpha_oe_boost,
+        raw_vals=stage3_data.raw_vals,
     )
 
     # Territory-matched upsampling from Stage 2
@@ -568,7 +748,10 @@ def fit_stage3_fine(
         stage3_data.res_bp,
     )
     init_fine -= init_fine[vb].mean(axis=0, keepdims=True)
-    m_scale = (seps >= 100) & (seps <= max(max_sep_bins + 1, 400))
+    min_scale_bins = max(
+        1, int(round(0.25 * cutoff_mb * 1e6 / stage3_data.res_bp))
+    )
+    m_scale = (seps >= min_scale_bins) & (seps <= max_sep_bins)
     if not np.any(m_scale):
         m_scale = seps >= 1
     n_ms = int(m_scale.sum())
@@ -636,6 +819,7 @@ def fit_stage3_fine(
     t_nj = torch.tensor(nj, dtype=torch.long, device=dev)
     t_dmin = torch.tensor(d_min_sq, dtype=torch.float32, device=dev)
     adj_mask, triple_mask = _adjacent_masks(vb, n_bins, dev)
+    gap_bridge = _small_gap_bridge_tensors(vb, dev, max_gap=10)
 
     # Stage 2 (50 kb) block-centroid coupling
     factor_s2 = stage2_result.res_bp // stage3_data.res_bp
@@ -804,6 +988,7 @@ def fit_stage3_fine(
             fixed_bond=True,
             w_bond=cfg.stage3_w_bond,
             w_curv=cfg.stage3_w_curv_fine,
+            gap_bridge=gap_bridge,
         )
         total = (
             l_mds + cfg.stage3_w_insul * l_ins + cfg.stage3_w_couple * l_couple + reg

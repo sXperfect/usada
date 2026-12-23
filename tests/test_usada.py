@@ -9,7 +9,6 @@ from pathlib import Path
 
 import hydra
 import numpy as np
-
 from usada import (
     ContactData,
     USADAConfig,
@@ -123,6 +122,7 @@ class USADASolverTests(unittest.TestCase):
             stage3_max_sep_mb=0.1,
             min_coarse_pairs=5,
             stage1_epochs=15,
+            stage1_restarts=1,
             stage2_epochs=15,
             stage3_optimizer=stage3_optimizer,
             stage3_epochs=15,
@@ -267,7 +267,6 @@ class USADASolverTests(unittest.TestCase):
 
     def test_polymer_reg_finite_gradient_on_coincident_beads(self) -> None:
         import torch
-
         from usada.solver import _adjacent_masks, _polymer_reg
 
         pts = torch.nn.Parameter(torch.zeros((8, 3), dtype=torch.float32))
@@ -292,6 +291,124 @@ class USADASolverTests(unittest.TestCase):
             USADAConfig(stage3_insul_quantile=1.5)
         with self.assertRaises(ValueError):
             USADAConfig(stage3_sep_power=-0.1)
+        with self.assertRaises(ValueError):
+            USADAConfig(stage1_restarts=0)
+        with self.assertRaises(ValueError):
+            USADAConfig(stage1_screen_epochs=0)
+
+    def test_multistart_stage1_is_deterministic_and_finite(self) -> None:
+        from usada.solver import fit_stage1_coarse
+
+        s1 = _synthetic_helix_contacts(12, 500_000)
+        cfg = USADAConfig(
+            stage1_epochs=20, stage1_restarts=3, stage1_screen_epochs=8, seed=11
+        )
+        r_a = fit_stage1_coarse(s1, cfg, device="cpu")
+        r_b = fit_stage1_coarse(s1, cfg, device="cpu")
+        self.assertTrue(np.isfinite(r_a.points).all())
+        np.testing.assert_allclose(r_a.points, r_b.points, atol=1e-5)
+
+    def test_zero_contact_sampler_excludes_low_mappability_bins(self) -> None:
+        from usada.solver import _sample_zero_contact_pairs
+
+        # 30 well-connected bins + 1 nearly unmapped bin (bin 0 with degree 1)
+        s3 = _synthetic_helix_contacts(31, 5_000, max_sep=15)
+        keep = (s3.rows > 0) | (s3.cols == 1)
+        r = s3.rows[keep]
+        c = s3.cols[keep]
+        t = np.ones(len(r), dtype=np.float32)
+        vb = np.arange(31, dtype=np.int64)
+        ni, nj, _ = _sample_zero_contact_pairs(
+            vb, r, c, t, min_sep=2, max_sep=10, quantile=0.75, n_samples=200, seed=7
+        )
+        self.assertFalse(np.any(ni == 0))
+        self.assertFalse(np.any(nj == 0))
+
+    def test_raw_vals_makes_snr_taper_scale_invariant(self) -> None:
+        from usada.solver import _targets_unit_bond
+
+        s3 = _synthetic_helix_contacts(60, 5_000, max_sep=20)
+        # Probability-normalized ICE values (adjacent median < 1.0) use raw_vals for SNR
+        ice_a = s3.vals / max(float(s3.vals.max()), 1.0) * 0.05
+        ice_b = ice_a * 1e-2
+        raw = np.maximum(s3.vals * 50.0, 1.0)
+        t_a = _targets_unit_bond(
+            s3.rows,
+            s3.cols,
+            ice_a,
+            0.67,
+            snr_bg_boost=0.08,
+            snr_oe_boost=0.33,
+            raw_vals=raw,
+        )
+        t_b = _targets_unit_bond(
+            s3.rows,
+            s3.cols,
+            ice_b,
+            0.67,
+            snr_bg_boost=0.08,
+            snr_oe_boost=0.33,
+            raw_vals=raw,
+        )
+        np.testing.assert_allclose(t_a, t_b, rtol=1e-5, atol=1e-6)
+
+    def test_sample_stratified_pairs_large_bin_path(self) -> None:
+        from usada.solver import _sample_stratified_pairs
+
+        bins = np.arange(3_000, dtype=np.int64)
+        r, c = _sample_stratified_pairs(bins, 40, 400, 5_000, seed=42)
+        self.assertGreater(len(r), 4_000)
+        self.assertTrue(np.all((c - r) >= 40))
+
+    def test_interp_stage_coords_linearly_extrapolates_telomeres(self) -> None:
+        from usada.solver import _interp_stage_coords
+
+        src_bins = np.array([0, 1, 2], dtype=np.int64)
+        src_pts = np.array(
+            [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [20.0, 0.0, 0.0]], dtype=np.float64
+        )
+        out = _interp_stage_coords(src_bins, src_pts, 500_000, 30, 50_000)
+        # First five 50 kb bins lie before src_pos[0]=250 kb and must stay distinct
+        steps_head = np.diff(out[:5, 0])
+        np.testing.assert_allclose(steps_head, np.full(4, 1.0), rtol=1e-6)
+        # Last five 50 kb bins lie after src_pos[-1]=1.25 Mb and extrapolate linearly
+        steps_tail = np.diff(out[-5:, 0])
+        np.testing.assert_allclose(steps_tail, np.full(4, 1.0), rtol=1e-6)
+
+    def test_small_gap_bridge_penalizes_stretched_gap(self) -> None:
+        import torch
+        from usada.solver import (
+            _adjacent_masks,
+            _polymer_reg,
+            _small_gap_bridge_tensors,
+        )
+
+        # Valid bins with a small gap (2->5, gap=3) and a large gap (6->30, gap=24)
+        vb = np.array([0, 1, 2, 5, 6, 30, 31], dtype=np.int64)
+        dev = torch.device("cpu")
+        bridge = _small_gap_bridge_tensors(vb, dev, max_gap=10)
+        self.assertIsNotNone(bridge)
+        assert bridge is not None
+        g_left, g_right, g_targ = bridge
+        self.assertEqual(g_left.tolist(), [2])
+        self.assertEqual(g_right.tolist(), [5])
+        self.assertAlmostEqual(float(g_targ[0].item()), float(np.sqrt(3.0)), places=5)
+
+        pts = torch.zeros((32, 3), dtype=torch.float32)
+        pts[0:3, 0] = torch.tensor([0.0, 1.0, 2.0])
+        pts[5:7, 0] = torch.tensor([12.0, 13.0])  # gap=3 stretched to 10.0 >> sqrt(3)
+        pts[30:32, 0] = torch.tensor([50.0, 51.0])
+        pts_p = torch.nn.Parameter(pts)
+        adj, tri = _adjacent_masks(vb, 32, dev)
+        loss_no_gap = _polymer_reg(
+            pts_p, adj, tri, fixed_bond=True, w_bond=1.0, w_curv=0.0
+        )
+        loss_with_gap = _polymer_reg(
+            pts_p, adj, tri, fixed_bond=True, w_bond=1.0, w_curv=0.0, gap_bridge=bridge
+        )
+        self.assertGreater(float(loss_with_gap.item()), float(loss_no_gap.item()) + 1.0)
+        loss_with_gap.backward()
+        self.assertTrue(torch.isfinite(pts_p.grad).all().item())
 
 
 if __name__ == "__main__":
