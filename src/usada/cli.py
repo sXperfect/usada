@@ -12,9 +12,6 @@ from omegaconf import DictConfig, OmegaConf
 from usada.config import USADAConfig
 from usada.solver import USADASolver, resolve_device
 
-_REPO_CONFIG_DIR = Path(__file__).resolve().parents[2] / "configs"
-_CONFIG_DIR = _REPO_CONFIG_DIR if _REPO_CONFIG_DIR.is_dir() else Path.cwd() / "configs"
-
 
 def build_solver_config(cfg: DictConfig) -> USADAConfig:
     """Convert the ``solver`` section of a Hydra DictConfig into ``USADAConfig``."""
@@ -24,7 +21,7 @@ def build_solver_config(cfg: DictConfig) -> USADAConfig:
     return USADAConfig.from_dict(raw)
 
 
-@hydra.main(version_base=None, config_path=str(_CONFIG_DIR), config_name="usada")
+@hydra.main(version_base=None, config_path="pkg://usada.configs", config_name="usada")
 def main(cfg: DictConfig) -> None:
     """Run 3-stage USADA from a Hydra configuration."""
     solver_cfg = build_solver_config(cfg)

@@ -41,6 +41,9 @@ Repository = "https://github.com/sXperfect/usada"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+usada = ["configs/*.yaml", "configs/exp/*.yaml"]
+
 [tool.ruff]
 line-length = 88
 target-version = "py311"

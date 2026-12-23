@@ -18,8 +18,6 @@ from usada import (
 )
 from usada.cli import build_solver_config
 
-_CONFIG_DIR = Path(__file__).resolve().parents[1] / "configs"
-
 
 def _synthetic_helix_contacts(
     n_bins: int, res_bp: int, alpha: float = 0.55, max_sep: int | None = None
@@ -78,16 +76,16 @@ class USADAConfigTests(unittest.TestCase):
 
 class HydraConfigTests(unittest.TestCase):
     def test_default_yaml_matches_dataclass_defaults(self) -> None:
-        with hydra.initialize_config_dir(
-            version_base=None, config_dir=str(_CONFIG_DIR)
+        with hydra.initialize_config_module(
+            version_base=None, config_module="usada.configs"
         ):
             cfg = hydra.compose(config_name="usada", overrides=["mcool=/tmp/x.mcool"])
             solver_cfg = build_solver_config(cfg)
             self.assertEqual(solver_cfg, USADAConfig())
 
     def test_experiment_presets_compose(self) -> None:
-        with hydra.initialize_config_dir(
-            version_base=None, config_dir=str(_CONFIG_DIR)
+        with hydra.initialize_config_module(
+            version_base=None, config_module="usada.configs"
         ):
             cfg_imr = hydra.compose(
                 config_name="usada",
@@ -282,6 +280,16 @@ class USADASolverTests(unittest.TestCase):
         self.assertIsNotNone(pts.grad)
         assert pts.grad is not None
         self.assertTrue(torch.isfinite(pts.grad).all().item())
+
+    def test_config_rejects_invalid_bounds(self) -> None:
+        with self.assertRaises(ValueError):
+            USADAConfig(stage1_epochs=-1)
+        with self.assertRaises(ValueError):
+            USADAConfig(peak_lr=0.0)
+        with self.assertRaises(ValueError):
+            USADAConfig(stage3_insul_min_sep=50, stage3_insul_max_sep=10)
+        with self.assertRaises(ValueError):
+            USADAConfig(stage3_insul_quantile=1.5)
 
 
 if __name__ == "__main__":

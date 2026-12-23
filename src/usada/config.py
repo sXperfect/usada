@@ -164,6 +164,35 @@ class USADAConfig:
             raise ValueError("stage3_contact_power must be nonnegative")
         if self.stage3_snr_alpha_bg_boost < 0 or self.stage3_snr_alpha_oe_boost < 0:
             raise ValueError("stage3_snr_alpha_*_boost must be nonnegative")
+        if (
+            self.stage1_epochs < 0
+            or self.stage2_epochs < 0
+            or self.stage3_epochs < 0
+            or self.stage3_lbfgs_warmup_steps < 0
+            or self.stage3_lbfgs_max_iter < 0
+        ):
+            raise ValueError("Epoch and iteration counts must be nonnegative")
+        if self.stage3_lbfgs_history <= 0:
+            raise ValueError("stage3_lbfgs_history must be positive")
+        if self.peak_lr <= 0 or self.stage3_peak_lr <= 0 or self.min_lr < 0:
+            raise ValueError("Learning rates must satisfy peak_lr > 0 and min_lr >= 0")
+        if (
+            self.w_dist_coarse < 0
+            or self.w_curv_coarse < 0
+            or self.stage3_w_insul < 0
+            or self.stage3_w_bond < 0
+            or self.stage3_w_curv_fine < 0
+        ):
+            raise ValueError("Regularization weights must be nonnegative")
+        if (
+            self.stage3_insul_min_sep <= 0
+            or self.stage3_insul_max_sep < self.stage3_insul_min_sep
+        ):
+            raise ValueError(
+                "stage3_insul_min_sep must be > 0 and <= stage3_insul_max_sep"
+            )
+        if not (0.0 < self.stage3_insul_quantile <= 1.0):
+            raise ValueError("stage3_insul_quantile must be in (0, 1]")
         if len(self.adam_betas) != 2:
             raise ValueError(f"adam_betas must have length 2, got {self.adam_betas!r}")
 

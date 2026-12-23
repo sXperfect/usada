@@ -347,6 +347,7 @@ def fit_stage2_mid(
             n_bins,
             stage2_data.res_bp,
         )
+        init_mid -= init_mid[vb].mean(axis=0, keepdims=True)
         init_pts = _scale_match_init(init_mid, tr_r, tr_c, tnorm_mid, cfg.seed)
         scale = float(
             np.linalg.norm(init_pts[vb])
