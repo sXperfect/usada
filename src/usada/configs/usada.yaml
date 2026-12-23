@@ -58,6 +58,7 @@ solver:
   # Stage 3 refinement & cross-scale coupling
   stage3_optimizer: "lbfgs"         # "lbfgs" or "adam_cosine"
   stage3_contact_power: 0.35        # C^p contact weighting (0.0 = unweighted)
+  stage3_sep_power: 0.25            # sep^-q separation balancing (0.0 = disabled)
   stage3_coupling: "centroid_dist"  # "centroid_dist" or "centroid_contacts"
   stage3_w_couple: 1.0
   stage3_n_anchors: 100000

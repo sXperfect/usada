@@ -290,6 +290,8 @@ class USADASolverTests(unittest.TestCase):
             USADAConfig(stage3_insul_min_sep=50, stage3_insul_max_sep=10)
         with self.assertRaises(ValueError):
             USADAConfig(stage3_insul_quantile=1.5)
+        with self.assertRaises(ValueError):
+            USADAConfig(stage3_sep_power=-0.1)
 
 
 if __name__ == "__main__":

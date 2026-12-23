@@ -116,6 +116,7 @@ class USADAConfig:
     # Stage 3 (5 kb) refinement
     stage3_optimizer: str = "lbfgs"  # "lbfgs" or "adam_cosine"
     stage3_contact_power: float = 0.35  # C^p contact weighting (0.0 = unweighted)
+    stage3_sep_power: float = 0.25  # sep^-q separation balancing (0.0 = disabled)
     stage3_epochs: int = 100
     stage3_peak_lr: float = 0.05
     stage3_lbfgs_warmup_steps: int = 15
@@ -160,8 +161,10 @@ class USADAConfig:
             raise ValueError("Coupling weights must be nonnegative")
         if self.alpha_stage1 <= 0 or self.alpha_stage2 <= 0 or self.alpha_stage3 <= 0:
             raise ValueError("Conversion exponents alpha_* must be positive")
-        if self.stage3_contact_power < 0:
-            raise ValueError("stage3_contact_power must be nonnegative")
+        if self.stage3_contact_power < 0 or self.stage3_sep_power < 0:
+            raise ValueError(
+                "stage3_contact_power and stage3_sep_power must be nonnegative"
+            )
         if self.stage3_snr_alpha_bg_boost < 0 or self.stage3_snr_alpha_oe_boost < 0:
             raise ValueError("stage3_snr_alpha_*_boost must be nonnegative")
         if (

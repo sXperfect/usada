@@ -595,10 +595,15 @@ def fit_stage3_fine(
         vals[m_fit],
         tnorm[m_fit],
     )
-    if cfg.stage3_contact_power > 0:
-        w_m64 = np.power(
-            np.maximum(vals_m.astype(np.float64), 1e-12), cfg.stage3_contact_power
-        )
+    if cfg.stage3_contact_power > 0 or cfg.stage3_sep_power > 0:
+        w_m64 = np.ones(len(vals_m), dtype=np.float64)
+        if cfg.stage3_contact_power > 0:
+            w_m64 *= np.power(
+                np.maximum(vals_m.astype(np.float64), 1e-12), cfg.stage3_contact_power
+            )
+        if cfg.stage3_sep_power > 0:
+            seps_m = np.maximum((cols_m - rows_m).astype(np.float64), 1.0)
+            w_m64 *= np.power(seps_m, -cfg.stage3_sep_power)
         w_m: np.ndarray | None = (w_m64 / max(float(np.mean(w_m64)), 1e-12)).astype(
             np.float32
         )
