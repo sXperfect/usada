@@ -9,6 +9,7 @@ from pathlib import Path
 
 import hydra
 import numpy as np
+
 from usada import (
     ContactData,
     USADAConfig,
@@ -267,6 +268,7 @@ class USADASolverTests(unittest.TestCase):
 
     def test_polymer_reg_finite_gradient_on_coincident_beads(self) -> None:
         import torch
+
         from usada.solver import _adjacent_masks, _polymer_reg
 
         pts = torch.nn.Parameter(torch.zeros((8, 3), dtype=torch.float32))
@@ -377,6 +379,7 @@ class USADASolverTests(unittest.TestCase):
 
     def test_small_gap_bridge_penalizes_stretched_gap(self) -> None:
         import torch
+
         from usada.solver import (
             _adjacent_masks,
             _polymer_reg,

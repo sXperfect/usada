@@ -41,8 +41,17 @@ def load_cooler_contacts(
         )
     raw_vals: np.ndarray | None = None
     if balancing:
-        mat_raw = clr.matrix(balance=False, sparse=True).fetch(chrom_name).tocsr()
-        raw_vals = np.asarray(mat_raw[rows, cols]).ravel().astype(np.float64)
+        # Only probability-normalized coolers (ICE, adj_med < 1.0) need raw counts
+        # for SNR estimation; skip the extra full-matrix read on KR coolers.
+        adj_mask = (cols - rows) == 1
+        adj_med = (
+            float(np.median(vals[adj_mask]))
+            if np.any(adj_mask)
+            else float(np.median(vals))
+        )
+        if adj_med < 1.0:
+            mat_raw = clr.matrix(balance=False, sparse=True).fetch(chrom_name).tocsr()
+            raw_vals = np.asarray(mat_raw[rows, cols]).ravel().astype(np.float64)
     vb = np.unique(np.concatenate([rows, cols])).astype(np.int64)
     return ContactData(
         rows=rows, cols=cols, vals=vals, valid_bins=vb, res_bp=res_bp, raw_vals=raw_vals
