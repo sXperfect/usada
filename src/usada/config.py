@@ -100,7 +100,7 @@ class USADAConfig:
     # Conversion exponents: target squared distance = C^(-2 * alpha)
     alpha_stage1: float = 0.55
     alpha_stage2: float = 0.55
-    alpha_stage3: float = 0.67  # a_sq = -1.34
+    alpha_stage3: float = 0.67  # C^(-2 * alpha_stage3)
     stage3_snr_alpha_bg_boost: float = 0.08  # +0.08 -> 0.75 at med_kr >= 4
     stage3_snr_alpha_oe_boost: float = 0.33  # +0.33 -> 1.00 at med_kr >= 4
 
