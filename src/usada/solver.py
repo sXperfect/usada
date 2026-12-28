@@ -1,14 +1,16 @@
 """Multi-scale USADA (500 kb -> 50 kb -> 5 kb) 3D chromatin reconstruction solver.
 
-Uses one unified relative-L1 1/t contact-fitting kernel and one unified
-Adam+Cosine optimizer across all three 1-indexed genomic scales:
-  - Stage 1 (coarse, default 500 kb): denoised global chromosome scaffold.
-  - Stage 2 (mid, default 50 kb): contacts <= stage2_max_sep_mb coupled with
-    Stage 1 coarse block-centroid contacts (>= 0.8 * stage2_max_sep_mb) via
-    the exact same 1/t loss (optional; falls back cleanly on short chromosomes).
-  - Stage 3 (fine, default 5 kb): territory-matched upsampling followed by
-    unweighted 1/t contact fitting (<= stage3_max_sep_mb) coupled to Stage 2
-    50 kb block centroids + zero-contact separation R_0 + bond regularization.
+Uses one unified relative-L1 1/t contact-fitting kernel across all three
+1-indexed genomic scales:
+  - Stage 1 (coarse, default 500 kb): Adam+Cosine denoised global chromosome
+    scaffold (5-start screening + polish).
+  - Stage 2 (backbone refinement, default 50 kb): Adam+Cosine on contacts
+    <= stage2_max_sep_mb coupled with Stage 1 coarse block-centroid distances
+    via the exact same 1/t loss (falls back cleanly on short chromosomes).
+  - Stage 3 (joint fine-scale refinement, default 5 kb): territory-matched
+    upsampling followed by Adam warm-up + L-BFGS on C^zeta s^-q-weighted 1/t
+    contacts (<= stage3_max_sep_mb) with SNR-adaptive target distances, Stage 2
+    50 kb block-centroid anchoring, zero-count separation R_0, and bond spacing.
 """
 
 from __future__ import annotations
