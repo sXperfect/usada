@@ -33,10 +33,14 @@ Multiscale 3D chromosome reconstruction from Hi-C contact maps (`500 kb -> 50 kb
 
 <p align="center">
   <img src="docs/assets/imaging_validation.png" alt="IMR90 chromosome 21 3D reconstruction vs DNA-MERFISH microscopy" width="90%">
+  <br>
+  <em>IMR90 chr21 models aligned to one measured DNA-MERFISH copy (gray points; L1–L5 mark five fixed probes; dashed line marks equal distances).</em>
 </p>
 
 <p align="center">
   <img src="docs/assets/stage_progression.png" alt="USADA three-stage 3D backbone progression on GM12878 chromosome 21" width="90%">
+  <br>
+  <em>Three-stage USADA optimization progression on GM12878 chr21 with projected loss trajectories and local refinement zoom (14.5–15.6 Mb).</em>
 </p>
 
 ## Installation
