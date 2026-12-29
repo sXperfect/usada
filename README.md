@@ -1,4 +1,4 @@
-# USADA — Unified Scale-Aware Distance Algorithm
+# USADA: Unified Scale-Aware Distance Algorithm
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -13,10 +13,10 @@ Multiscale 3D chromosome reconstruction from Hi-C contact maps (`500 kb -> 50 kb
 
 - **Three-stage multiscale hierarchy (`500 kb -> 50 kb -> 5 kb`):**
   - **Stage 1 (`500 kb`, global territory):** 5-start screening (1 Hilbert curve + 4 random jittered starts, `200` screening iterations) followed by `750` Adam + CosineAnnealing iterations ($\alpha = 0.55$).
-  - **Stage 2 (`50 kb`, mesoscale folding):** Mid-range contacts ($\le 15\text{ Mb}$) anchored to Stage 1 `500 kb` block centroids (`100` Adam + CosineAnnealing iterations, $\alpha = 0.55$).
+  - **Stage 2 (`50 kb`, intermediate refinement):** Mid-range contacts ($\le 15\text{ Mb}$) anchored to Stage 1 `500 kb` block centroids (`100` Adam + CosineAnnealing iterations, $\alpha = 0.55$).
   - **Stage 3 (`5 kb`, joint fine-scale refinement):** Local contacts ($\le 2\text{ Mb}$) with $C^{0.35}$ contact weighting, separation balancing ($s^{-0.25}$), SNR-adaptive exponents ($\alpha_3 = 0.67$, background boost `+0.08`, enriched-peak boost `+0.33`), Stage 2 `50 kb` block-centroid anchoring, zero-contact separation $R_0$, gap-aware bond regularization, and L-BFGS (`15` Adam warm-up + `150` strong-Wolfe iterations).
   - Optional automatic per-diagonal Poisson-SNR cutoff estimation (`solver.auto_snr_cutoffs=true`) for shallower libraries (e.g., IMR90, K562).
-- **Fast and memory-efficient:** Reconstructs all 22 GM12878 human autosomes at `5 kb` in **`361.6 s` (`6.03 min`)** on a single NVIDIA GeForce RTX 3090 GPU using at most **`1.08 GiB`** allocated GPU memory (`1.40 GiB` reserved) even on `chr1` and `chr2`, and keeps peak host RSS between **`1.41` and `6.53 GiB`** on 8 CPU threads.
+- **Fast and memory-efficient:** Reconstructs all 22 GM12878 human autosomes at `5 kb` in **`361.6 s` (`6.03 min`)** on a single NVIDIA GeForce RTX 3090 GPU using at most **`1.08 GiB`** allocated GPU memory (`1.40 GiB` reserved) even on `chr1` and `chr2`, and keeps peak host RSS between **`1.30` and `6.37 GiB`** on 8 CPU threads.
 - **Hydra-native and wheel-safe:** All defaults live in `src/usada/configs/usada.yaml` (loaded via `pkg://usada.configs`), with experiment presets under `src/usada/configs/exp/` and full CLI override / multirun support.
 
 ## Benchmark Summary (5 kb Human Autosomes)
@@ -29,7 +29,7 @@ Multiscale 3D chromosome reconstruction from Hi-C contact maps (`500 kb -> 50 kb
 | **K562 `chr21` chromatin tracing** | Overall $\rho$ / O/E $\rho$ / Calibrated RMSE | **0.960 / 0.750 / 146 nm** | 30 kb probe intervals (`28–30 Mb`) |
 | **Sequencing-depth resilience** | IMR90 MERFISH $\rho$ at 25% / 10% reads | **0.883 / 0.850** | Shared-read binomial downsampling (3 seeds) |
 | **GM12878 multi-way SPRITE** | 3- / 4- / 5-way matched proximity | **60.49% / 62.14% / 62.69%** | Evaluated on 975,304 groups across all 22 autosomes |
-| **Whole-genome GPU runtime** | All 22 autosomes at 5 kb (RTX 3090) | **6.03 min (≤ 1.08 GiB VRAM)** | `24.1 s` on `chr1`, `22.0 s` on `chr2`, `10.7 s` on `chr21` |
+| **Whole-genome GPU runtime** | All 22 autosomes at 5 kb (RTX 3090) | **6.03 min (≤ 1.08 GiB GPU memory)** | `24.1 s` on `chr1`, `22.0 s` on `chr2`, `10.7 s` on `chr21` |
 
 <p align="center">
   <img src="docs/assets/imaging_validation.png" alt="IMR90 chromosome 21 3D reconstruction vs DNA-MERFISH microscopy" width="90%">
@@ -133,4 +133,4 @@ If you use USADA in your research, please cite:
 
 ## License
 
-MIT License — see [LICENSE](LICENSE).
+MIT License. See [LICENSE](LICENSE).
