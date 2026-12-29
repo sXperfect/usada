@@ -16,7 +16,7 @@ Multiscale 3D chromosome reconstruction from Hi-C contact maps (`500 kb -> 50 kb
   - **Stage 2 (`50 kb`, intermediate refinement):** Mid-range contacts ($\le 15\text{ Mb}$) anchored to Stage 1 `500 kb` block centroids (`100` Adam + CosineAnnealing iterations, $\alpha = 0.55$).
   - **Stage 3 (`5 kb`, joint fine-scale refinement):** Local contacts ($\le 2\text{ Mb}$) with $C^{0.35}$ contact weighting, separation balancing ($s^{-0.25}$), SNR-adaptive exponents ($\alpha_3 = 0.67$, background boost `+0.08`, enriched-peak boost `+0.33`), Stage 2 `50 kb` block-centroid anchoring, zero-contact separation $R_0$, gap-aware bond regularization, and L-BFGS (`15` Adam warm-up + `150` strong-Wolfe iterations).
   - Optional automatic per-diagonal Poisson-SNR cutoff estimation (`solver.auto_snr_cutoffs=true`) for shallower libraries (e.g., IMR90, K562).
-- **Fast and memory-efficient:** Reconstructs all 22 GM12878 human autosomes at `5 kb` in **`361.6 s` (`6.03 min`)** on a single NVIDIA GeForce RTX 3090 GPU using at most **`1.08 GiB`** allocated GPU memory (`1.40 GiB` reserved) even on `chr1` and `chr2`, and keeps peak host RSS between **`1.30` and `6.37 GiB`** on 8 CPU threads.
+- **Fast and memory-efficient:** Reconstructs all 22 GM12878 human autosomes at `5 kb` in **`361.6 s` (`6.03 min`)** on a single NVIDIA GeForce RTX 3090 GPU using at most **`1.08 GiB`** peak GPU memory (`1.40 GiB` reserved) even on `chr1` and `chr2`. On 8 CPU threads, peak host RSS stays between **`1.30` and `6.37 GiB`**.
 - **Hydra-native and wheel-safe:** All defaults live in `src/usada/configs/usada.yaml` (loaded via `pkg://usada.configs`), with experiment presets under `src/usada/configs/exp/` and full CLI override / multirun support.
 
 ## Benchmark Summary (5 kb Human Autosomes)
