@@ -123,7 +123,7 @@ If you use USADA in your research, please cite:
 
 ```bibtex
 @article{adhisantoso2026usada,
-  title   = {USADA: Unified scale-aware distance algorithm for multiscale 3D chromosome reconstruction and structural assessment},
+  title   = {USADA: Unified scale-aware distance algorithm for multiscale 3D chromosome reconstruction},
   author  = {Adhisantoso, Yeremia Gunawan and Ostermann, J{\"o}rn and Voges, Jan},
   journal = {PLOS Computational Biology},
   year    = {2026},
